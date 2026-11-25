@@ -21,14 +21,19 @@
     <Compile Include="..\Domain\ImportConstants.cs" Link="Linked\ImportConstants.cs" />
     <Compile Include="..\Domain\MappingImportPlanner.cs" Link="Linked\MappingImportPlanner.cs" />
     <Compile Include="..\Domain\MappingRules.cs" Link="Linked\MappingRules.cs" />
+    <Compile Include="..\Domain\OrderFormParser.cs" Link="Linked\OrderFormParser.cs" />
     <Compile Include="..\Domain\PdfLabelChecker.cs" Link="Linked\PdfLabelChecker.cs" />
     <Compile Include="..\Domain\ProcessedLine.cs" Link="Linked\ProcessedLine.cs" />
     <Compile Include="..\Domain\UnresolvedLabel.cs" Link="Linked\UnresolvedLabel.cs" />
     <Compile Include="..\Infrastructure\IsExternalInit.cs" Link="Linked\IsExternalInit.cs" />
+    <Compile Include="..\Services\PdfImportService.cs" Link="Linked\PdfImportService.cs" />
     <None Include="..\ColumnToTableMap.json" Link="ColumnToTableMap.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Same iText version as the app, to read the mock order forms the tests draw. -->
+    <PackageReference Include="itext" Version="9.5.0" />
+    <PackageReference Include="itext.bouncy-castle-adapter" Version="9.5.0" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <PackageReference Include="xunit" Version="2.9.2" />

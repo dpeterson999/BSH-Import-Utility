@@ -210,6 +210,7 @@
     <Compile Include="Domain\ImportConstants.cs" />
     <Compile Include="Domain\MappingImportPlanner.cs" />
     <Compile Include="Domain\MappingRules.cs" />
+    <Compile Include="Domain\OrderFormParser.cs" />
     <Compile Include="Domain\PdfLabelChecker.cs" />
     <Compile Include="Domain\ProcessedLine.cs" />
     <Compile Include="Domain\UnresolvedLabel.cs" />
