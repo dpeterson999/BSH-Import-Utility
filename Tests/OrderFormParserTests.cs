@@ -110,7 +110,7 @@ namespace BSH_Import_Utility.Tests
             Assert.Equal("0473748516", values["Order Number"]);
             Assert.Equal("Acworth Ward (107581) Cartersville Georgia Stake (485438)", values["Ward"]);
             Assert.Equal("Sample, Tamra", values["Recipient"]);
-            Assert.Equal("Acworth Ward Building", values[ImportConstants.StorehouseLabel]);
+            Assert.Equal("Marietta Georgia BSH | Acworth Ward Building", values[ImportConstants.StorehouseLabel]);
             Assert.Equal(4, values["# in household"]);
             Assert.Equal(123456, values["Account number"]);
             Assert.Equal(2, values["Beef stew 14.4 oz"]);
@@ -163,6 +163,34 @@ namespace BSH_Import_Utility.Tests
             var values = lines.ToDictionary(l => l.ColumnName, l => l.ColumnValue);
             Assert.Equal("Sample-Longname, Tamra Jo", values["Recipient"]);
             Assert.Equal("", values[ImportConstants.StorehouseLabel]);
+        }
+
+        [Fact]
+        public void NewForm_StorehouseIsTheStore_WhenPickupLocationIsBlank()
+        {
+            var values = Values(Parse(new[]
+            {
+                "Order #1", "Store", "Farmington Hills MI STH", "Pickup Location", " ", "Filled by",
+            }));
+            Assert.Equal("Farmington Hills MI STH", values[ImportConstants.StorehouseLabel]);
+        }
+
+        [Fact]
+        public void NewForm_StorehouseIsTheStore_WhenThereIsNoPickupLocationLabel()
+        {
+            var lines = Parse(new[] { "Order #1", "Store", "Farmington Hills MI STH", "Filled by" });
+            Assert.Single(lines, l => l.ColumnName == ImportConstants.StorehouseLabel);
+            Assert.Equal("Farmington Hills MI STH", Values(lines)[ImportConstants.StorehouseLabel]);
+        }
+
+        [Fact]
+        public void NewForm_StorehouseJoinsStoreAndPickupLocation_LikeTheOldForm()
+        {
+            var values = Values(Parse(new[]
+            {
+                "Order #1", "Store", "Farmington Hills MI STH", "Pickup Location", "Lansing Stake Center", "Filled by",
+            }));
+            Assert.Equal("Farmington Hills MI STH | Lansing Stake Center", values[ImportConstants.StorehouseLabel]);
         }
 
         [Fact]
@@ -220,6 +248,37 @@ namespace BSH_Import_Utility.Tests
             Assert.Contains("Sanitary napkins pkg of 24", labels);
             Assert.Contains("Household Products", labels);
             Assert.DoesNotContain("oz", labels);
+        }
+
+        [Fact]
+        public void NewForm_WrappedNameAndSizeNumberAreJoined()
+        {
+            // The size's number is on its own line before its unit: "14.4" then "oz".
+            var lines = Parse(NewPage("Order #0473748516",
+                "Chicken flavored rotini ",
+                "soup ",
+                "14.4 ",
+                "oz",
+                "3",
+                "Great northern beans ",
+                "(canned) ",
+                "14.8 ",
+                "oz",
+                "Pinto beans (dry) 16 oz"));
+
+            var labels = lines.Select(l => l.ColumnName.Trim()).ToList();
+            Assert.Equal(3, Values(lines)["Chicken flavored rotini soup 14.4 oz"]);
+            Assert.Contains("Great northern beans (canned) 14.8 oz", labels);
+            Assert.Contains("Pinto beans (dry) 16 oz", labels);
+            Assert.DoesNotContain("soup 14.4 oz", labels);
+        }
+
+        [Fact]
+        public void NewForm_DoubledSpacesInItemNamesAreMadeSingle()
+        {
+            var values = Values(Parse(NewPage("Order #0473748516", "Applesauce  26.5 oz 2", "Toilet paper  pkg of 4", "1")));
+            Assert.Equal(2, values["Applesauce 26.5 oz"]);
+            Assert.Equal(1, values["Toilet paper pkg of 4"]);
         }
 
         [Fact]

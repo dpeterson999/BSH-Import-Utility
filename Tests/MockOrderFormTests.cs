@@ -51,7 +51,7 @@ namespace BSH_Import_Utility.Tests
             Assert.Equal(MockOrderForm.OrderNumber, values["Order Number"]);
             Assert.Equal(MockOrderForm.Ward, values["Ward"]);
             Assert.Equal(MockOrderForm.Recipient, values["Recipient"]);
-            Assert.Equal(MockOrderForm.PickupLocation, values[ImportConstants.StorehouseLabel]);
+            Assert.Equal(MockOrderForm.Storehouse, values[ImportConstants.StorehouseLabel]);
             Assert.Single(lines, l => l.ColumnName == "Order Number");
             Assert.Single(lines, l => l.ColumnName == "Recipient");
 

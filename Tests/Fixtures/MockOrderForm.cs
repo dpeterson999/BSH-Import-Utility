@@ -29,7 +29,9 @@ namespace BSH_Import_Utility.Tests.Fixtures
         public const string OrderNumber = "0473748516";
         public const string Ward = "Acworth Ward (107581) Cartersville Georgia Stake (485438)";
         public const string Recipient = "Sample, Tamra";
+        public const string Store = "Marietta Georgia BSH";
         public const string PickupLocation = "Acworth Ward Building";
+        public const string Storehouse = Store + " | " + PickupLocation;
 
         private record Item(string Name, string Size, int Qty);
         private record Section(string Title, Item[] Items);
@@ -119,7 +121,7 @@ namespace BSH_Import_Utility.Tests.Fixtures
             Field(27, 655, "Address", "123 Main St, Acworth GA 30101");
             Field(330, 655, "Notify via Text", "");
             Field(450, 655, "Notify via Email", "");
-            Field(27, 612, "Store", "Marietta Georgia BSH");
+            Field(27, 612, "Store", Store);
             Field(277, 612, "Pickup Location", PickupLocation);
             Field(525, 612, "Filled by", "");
             Field(27, 572, "Storehouse Instructions", "Please call when you arrive");

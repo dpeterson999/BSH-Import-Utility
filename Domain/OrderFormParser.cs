@@ -36,6 +36,11 @@ namespace BSH_Import_Utility.Domain
             @"^(\d+(\.\d+)?\s+fl|fl\s+oz|fl|oz\.?|lbs?|ea|pkg|packs?|servings|loaf|roll|doz|gal|head)$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+        // The number of a wrapped size, alone on its line before its unit: "14.4" then "oz".
+        private static readonly Regex SizeNumberRegex = new(@"^\d+(\.\d+)?$", RegexOptions.Compiled);
+
+        private static readonly Regex RepeatedSpacesRegex = new(@"(?<=\S) {2,}(?=\S)", RegexOptions.Compiled);
+
         private static readonly Regex EndsWithPackCountRegex = new(@"\bof \d+$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         /// <summary>The last word of an item's size, as printed on the form ("14.4 oz", "pkg of 3", "loaf").</summary>
@@ -52,6 +57,7 @@ namespace BSH_Import_Utility.Domain
             "Preferred Day", "Preferred Time", "Qty"
         };
 
+        private const string NewStoreLabel = "Store";
         private const string NewPickupLocationLabel = "Pickup Location";
         private const string NewNotifyLine = "Notify via Text Notify via Email";
         private const int MaxValueLines = 3;
@@ -61,6 +67,8 @@ namespace BSH_Import_Utility.Domain
             public bool OrderNumberFound;
             public bool InItemList;
             public bool PastItemList;
+            public string? Store;
+            public bool StorehouseAdded;
         }
 
         public static List<ProcessedLine> Parse(IEnumerable<IReadOnlyList<string>> pages)
@@ -76,6 +84,10 @@ namespace BSH_Import_Utility.Domain
                 for (int i = 0; i < lines.Count; i++)
                     ProcessLine(lines, ref i, state, processedLines);
             }
+
+            // Updated form with a Store but no Pickup Location label: the store alone, as the old form had it.
+            if (state.Store != null && !state.StorehouseAdded)
+                processedLines.Add(new ProcessedLine(ImportConstants.StorehouseLabel, state.Store));
 
             return processedLines;
         }
@@ -166,14 +178,30 @@ namespace BSH_Import_Utility.Domain
                 return;
             }
 
-            // Updated form: "Recipient" and "Pickup Location" are labels on their own line, and a long value
-            // wraps onto more lines, up to the next field's label. Pickup Location goes where the old
-            // form's "Storehouse | Pickup location" went.
-            if (trimmed.Equals("Recipient", StringComparison.OrdinalIgnoreCase) ||
-                trimmed.Equals(NewPickupLocationLabel, StringComparison.OrdinalIgnoreCase))
+            // Updated form: "Recipient", "Store" and "Pickup Location" are labels on their own line, and a
+            // long value wraps onto more lines, up to the next field's label.
+            if (trimmed.Equals("Recipient", StringComparison.OrdinalIgnoreCase))
             {
-                string label = trimmed.Equals("Recipient", StringComparison.OrdinalIgnoreCase) ? "Recipient" : ImportConstants.StorehouseLabel;
-                processedLines.Add(new ProcessedLine(label, ReadFieldValue(lines, ref index)));
+                processedLines.Add(new ProcessedLine("Recipient", ReadFieldValue(lines, ref index)));
+                return;
+            }
+
+            if (!state.InItemList && !state.PastItemList && trimmed.Equals(NewStoreLabel, StringComparison.OrdinalIgnoreCase))
+            {
+                processedLines.Add(new ProcessedLine(line, 0));
+                state.Store = ReadFieldValue(lines, ref index);
+                return;
+            }
+
+            // The old form's "Storehouse | Pickup location" held both, e.g. "Farmington Hills MI STH | Lansing
+            // Stake Center", or only the store when the order is picked up there. RouteInfo.StopName uses the
+            // same values, so the updated form's two fields are put back together the same way.
+            if (trimmed.Equals(NewPickupLocationLabel, StringComparison.OrdinalIgnoreCase))
+            {
+                string pickup = ReadFieldValue(lines, ref index);
+                string storehouse = string.Join(" | ", new[] { state.Store, pickup }.Where(v => !string.IsNullOrEmpty(v)));
+                processedLines.Add(new ProcessedLine(ImportConstants.StorehouseLabel, storehouse));
+                state.StorehouseAdded = true;
                 return;
             }
 
@@ -198,7 +226,7 @@ namespace BSH_Import_Utility.Domain
             // label is a bare number.
             if (int.TryParse(nextLine?.Trim(), out int nextValue) && nextValue != 0)
             {
-                processedLines.Add(new ProcessedLine(line, nextValue));
+                processedLines.Add(new ProcessedLine(ItemLabel(line, state), nextValue));
                 index++;
                 return;
             }
@@ -206,12 +234,19 @@ namespace BSH_Import_Utility.Domain
             // Updated form: the quantity may be on the item's own line, after its size.
             if (state.InItemList && TrySplitTrailingQuantity(trimmed, out string itemLabel, out int quantity))
             {
-                processedLines.Add(new ProcessedLine(itemLabel, quantity));
+                processedLines.Add(new ProcessedLine(ItemLabel(itemLabel, state), quantity));
                 return;
             }
 
-            processedLines.Add(new ProcessedLine(line, 0));
+            processedLines.Add(new ProcessedLine(ItemLabel(line, state), 0));
         }
+
+        /// <summary>
+        /// An item's label with doubled spaces made single. The updated form prints some names with two
+        /// spaces before the size ("Applesauce  26.5 oz"); the old form never did, so its labels don't change.
+        /// </summary>
+        private static string ItemLabel(string line, State state) =>
+            state.InItemList ? RepeatedSpacesRegex.Replace(line, " ") : line;
 
         /// <summary>
         /// Reads the order number from a line containing "Order #". Only the first one counts: every page
@@ -316,22 +351,23 @@ namespace BSH_Import_Utility.Domain
 
         /// <summary>
         /// An item whose name or size wrapped, which iText returns as the name's lines followed by the
-        /// size's lines: "Shampoo (with" / "Conditioner)" / "12 fl" / "oz". Joins them into one label,
-        /// "Shampoo (with Conditioner) 12 fl oz", and reads its quantity from the line after.
+        /// size's lines: "Shampoo (with" / "Conditioner)" / "12 fl" / "oz", or "Chicken flavored rotini" /
+        /// "soup" / "14.4" / "oz". Joins them into one label, "Shampoo (with Conditioner) 12 fl oz", and
+        /// reads its quantity from the line after.
         /// Only tried for a line that doesn't already end with a size; the name may take one more line.
         /// </summary>
         private static bool TryReadWrappedItem(IReadOnlyList<string> lines, ref int index, List<ProcessedLine> processedLines)
         {
             string first = lines[index].Trim();
-            if (first.Length == 0 || EndsWithSize(first) || IsFragmentOrNumber(first))
+            if (first.Length == 0 || EndsWithSize(first) || IsFragmentOrNumber(first) || IsSizeStart(lines, index))
                 return false;
 
             int end = index + 1;
             // At most one more line of the name.
-            if (end < lines.Count && !IsFragmentOrNumber(lines[end]) && !EndsWithSize(lines[end].Trim()))
+            if (end < lines.Count && !IsFragmentOrNumber(lines[end]) && !IsSizeStart(lines, end) && !EndsWithSize(lines[end].Trim()))
                 end++;
 
-            if (end >= lines.Count || !SizeFragmentRegex.IsMatch(lines[end].Trim()))
+            if (end >= lines.Count || !(SizeFragmentRegex.IsMatch(lines[end].Trim()) || IsSizeStart(lines, end)))
                 return false;
 
             while (end + 1 < lines.Count && SizeFragmentRegex.IsMatch(lines[end + 1].Trim()))
@@ -352,6 +388,16 @@ namespace BSH_Import_Utility.Domain
             }
             return true;
         }
+
+        /// <summary>
+        /// True when the line is only a number and the next line is a unit ("14.4" then "oz"): the start of a
+        /// wrapped size. A number followed by anything else is a quantity.
+        /// </summary>
+        private static bool IsSizeStart(IReadOnlyList<string> lines, int index) =>
+            index + 1 < lines.Count &&
+            SizeNumberRegex.IsMatch(lines[index].Trim()) &&
+            SizeFragmentRegex.IsMatch(lines[index + 1].Trim()) &&
+            !SizeNumberRegex.IsMatch(lines[index + 1].Trim());
 
         private static bool IsFragmentOrNumber(string line)
         {
