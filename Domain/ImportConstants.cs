@@ -14,7 +14,11 @@ namespace BSH_Import_Utility.Domain
             "# in household",
             "Notify via Text (# below)",
             "Notify via Email (address below)",
-            "Address"
+            "Address",
+            // Labels on the form that took effect in December 2026.
+            "Account number",
+            "Notify via Text",
+            "Notify via Email"
         };
 
         public const string EmailLabel = "Notify via Email (address below)";

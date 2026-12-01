@@ -88,7 +88,10 @@ namespace BSH_Import_Utility.Domain
             var results = new List<LabelCheck>();
             var indexByLabel = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
-            foreach (var (label, value, section) in Walk(lines))
+            bool IsKnownLabel(string label) =>
+                columnMap.ContainsKey(label) || userIgnoredLabels.Contains(label) || ImportConstants.IgnoredColumns.Contains(label);
+
+            foreach (var (label, value, section) in Walk(lines, IsKnownLabel))
             {
                 bool hasValue = !(value is int number && number == 0);
                 var check = Classify(label, value, hasValue, columnMap, userIgnoredLabels, schema) with
@@ -120,7 +123,7 @@ namespace BSH_Import_Utility.Domain
         public static Dictionary<string, string> FindSections(IEnumerable<ProcessedLine> lines)
         {
             var sections = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var (label, _, section) in Walk(lines))
+            foreach (var (label, _, section) in Walk(lines, _ => false))
             {
                 if (section != null && !sections.ContainsKey(label))
                     sections[label] = section;
@@ -131,11 +134,14 @@ namespace BSH_Import_Utility.Domain
         /// <summary>
         /// Yields each non-blank label with its value and, for items in the form's item list, the section
         /// heading it is under (null for everything else). Items before any heading get an empty section.
+        /// isKnownLabel says which labels are mapped or ignored, which are never headings.
         /// </summary>
-        private static IEnumerable<(string Label, object? Value, string? Section)> Walk(IEnumerable<ProcessedLine> lines)
+        private static IEnumerable<(string Label, object? Value, string? Section)> Walk(
+            IEnumerable<ProcessedLine> lines, Func<string, bool> isKnownLabel)
         {
             bool inItemList = false;
             string section = "";
+            string previousLabel = "";
 
             foreach (var line in lines)
             {
@@ -143,15 +149,23 @@ namespace BSH_Import_Utility.Domain
                 if (label.Length == 0)
                     continue;
 
-                bool isFormItem = inItemList && !IsItemListFurniture(label);
+                bool hasValue = !(line.ColumnValue is int number && number == 0);
+                bool isHeading = IsSectionHeading(label, hasValue, isKnownLabel);
+                bool isFormItem = inItemList && !IsItemListFurniture(label) && !isHeading;
+
+                // The updated form puts the first heading ("Canned Meats") just before the "Qty" column heading.
+                if (!inItemList && label.Equals("Qty", StringComparison.OrdinalIgnoreCase) &&
+                    IsSectionHeading(previousLabel, false, isKnownLabel))
+                    section = previousLabel;
 
                 if (label.Equals(ItemListStart, StringComparison.OrdinalIgnoreCase))
                     inItemList = true;
                 else if (label.Equals(ItemListEnd, StringComparison.OrdinalIgnoreCase))
                     inItemList = false;
-                else if (inItemList && IsSectionHeading(label))
+                else if (inItemList && isHeading)
                     section = label;
 
+                previousLabel = label;
                 yield return (label, line.ColumnValue, isFormItem ? section : null);
             }
         }
@@ -160,12 +174,26 @@ namespace BSH_Import_Utility.Domain
             ItemListFurniture.Contains(label) ||
             label.StartsWith("Printed on ", StringComparison.OrdinalIgnoreCase) ||
             label.StartsWith("Order #", StringComparison.OrdinalIgnoreCase) ||
-            label.EndsWith("Order for Food and Supplies", StringComparison.OrdinalIgnoreCase) || // page title; the apostrophe varies
-            IsSectionHeading(label);
+            label.EndsWith("Order for Food and Supplies", StringComparison.OrdinalIgnoreCase); // page title; the apostrophe varies
 
-        /// <summary>Section headings such as "CANNED MEATS" are all capitals; item labels are not.</summary>
-        private static bool IsSectionHeading(string label) =>
-            label.Any(char.IsLetter) && !label.Any(char.IsLower);
+        /// <summary>
+        /// Section headings are "CANNED MEATS" on the old form and "Canned Meats" on the updated one.
+        /// An all-capitals line is a heading. Otherwise a heading has no value, isn't mapped or ignored,
+        /// has no digits, and doesn't end with a size the way items do ("14.4 oz", "loaf", "pkg of 3").
+        /// </summary>
+        private static bool IsSectionHeading(string label, bool hasValue, Func<string, bool> isKnownLabel)
+        {
+            if (!label.Any(char.IsLetter) || ItemListFurniture.Contains(label))
+                return false;
+            if (!label.Any(char.IsLower))
+                return true;
+
+            return !hasValue &&
+                   char.IsUpper(label[0]) &&
+                   !label.Any(char.IsDigit) &&
+                   !OrderFormParser.EndsWithSize(label) &&
+                   !isKnownLabel(label);
+        }
 
         /// <summary>The order number the import would use: the "Order Number" line's value.</summary>
         public static string FindOrderNumber(IEnumerable<ProcessedLine> lines) =>
