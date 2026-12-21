@@ -34,8 +34,8 @@
 
   <ItemGroup>
     <!-- Same iText version as the app, to read the mock order forms the tests draw. -->
-    <PackageReference Include="itext" Version="9.5.0" />
-    <PackageReference Include="itext.bouncy-castle-adapter" Version="9.5.0" />
+    <PackageReference Include="itext" Version="9.8.2" />
+    <PackageReference Include="itext.bouncy-castle-adapter" Version="9.8.2" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <PackageReference Include="xunit" Version="2.9.2" />
