@@ -12,6 +12,12 @@ namespace BSH_Import_Utility.Services
     public static class PdfSplitService
     {
         /// <summary>
+        /// Text at the top of the first page of every document in a storehouse picklist made since
+        /// December 2026 (the summary, the bulk delivery sheet and each order). Older picklists don't have it.
+        /// </summary>
+        public const string DocumentStartMarker = "WSPDOCSTART";
+
+        /// <summary>
         /// Returns true if this PDF is a picklist (contains summary pages before orders).
         /// Reliable marker: "Orders for Pickup or Delivery" appears only on picklist summary page 1.
         /// </summary>
@@ -60,14 +66,16 @@ namespace BSH_Import_Utility.Services
         }
 
         /// <summary>
-        /// Flattens a PDF and splits it into 2-page PDFs starting at startPage.
+        /// Flattens a PDF and splits it into one PDF per order, starting at startPage.
         /// Uses the source PDF directory and returns generated files.
-        /// Every order in a picklist is assumed to be exactly two pages. If an order were ever
-        /// one or three pages, every order after it would be split in the wrong place.
+        /// Where the picklist marks the start of each document (<see cref="DocumentStartMarker"/>), each
+        /// order is the pages from its marker to the next; see <see cref="OrderPageRanges"/>. Without the
+        /// marker, every order is assumed to be exactly two pages: if an order were ever one or three
+        /// pages, every order after it would be split in the wrong place.
         /// The temporary files are written next to the source PDF, so that folder must be
         /// writable; the caller deletes them with <see cref="PurgeGeneratedFiles"/>.
         /// </summary>
-        public static List<string> FlattenAndSplitTwoPages(
+        public static List<string> FlattenAndSplitOrders(
             string sourcePdfPath,
             int startPage = 1)
         {
@@ -86,7 +94,7 @@ namespace BSH_Import_Utility.Services
             try
             {
                 FlattenPdf(sourcePdfPath, flattenedPdfPath);
-                outputFiles = SplitIntoTwoPagePdfs(flattenedPdfPath, outputDir, startPage);
+                outputFiles = SplitIntoOrderPdfs(flattenedPdfPath, outputDir, startPage);
             }
             finally
             {
@@ -112,7 +120,7 @@ namespace BSH_Import_Utility.Services
             form?.FlattenFields();
         }
 
-        private static List<string> SplitIntoTwoPagePdfs(
+        private static List<string> SplitIntoOrderPdfs(
             string flattenedPdf,
             string outputDir,
             int startPage)
@@ -132,18 +140,31 @@ namespace BSH_Import_Utility.Services
             if (startPage < 1 || startPage > totalPages)
                 throw new ArgumentOutOfRangeException(nameof(startPage));
 
+            var markerPages = new HashSet<int>();
+            var blankPages = new HashSet<int>();
+
+            for (int page = startPage; page <= totalPages; page++)
+            {
+                string text = PdfTextExtractor.GetTextFromPage(
+                    sourcePdf.GetPage(page),
+                    new SimpleTextExtractionStrategy());
+
+                if (text.IndexOf(DocumentStartMarker, StringComparison.Ordinal) >= 0)
+                    markerPages.Add(page);
+                if (string.IsNullOrWhiteSpace(text))
+                    blankPages.Add(page);
+            }
+
             int fileIndex = 1;
 
-            for (int page = startPage; page <= totalPages; page += 2)
+            foreach (var (first, last) in OrderPageRanges(startPage, totalPages, markerPages, blankPages))
             {
                 string outputPath = Path.Combine(uniqueDir, $"order_{fileIndex}.pdf");
 
                 using (var writer = new PdfWriter(outputPath))
                 using (var destPdf = new PdfDocument(writer))
                 {
-                    sourcePdf.CopyPagesTo(page, page, destPdf);
-                    if (page + 1 <= totalPages)
-                        sourcePdf.CopyPagesTo(page + 1, page + 1, destPdf);
+                    sourcePdf.CopyPagesTo(first, last, destPdf);
                 }
 
                 outputFiles.Add(outputPath);
@@ -151,6 +172,46 @@ namespace BSH_Import_Utility.Services
             }
 
             return outputFiles;
+        }
+
+        /// <summary>
+        /// The first and last page of each order, from startPage on.
+        /// When any page from startPage on has <see cref="DocumentStartMarker"/>, each marked page starts an
+        /// order that runs to the page before the next one (or the last page). Blank pages at the end of an
+        /// order are left out: the storehouse system pads each document to an even number of pages for
+        /// two-sided printing, so a three-page order is followed by a blank page.
+        /// Without any marker (picklists made before December 2026), every order is two pages.
+        /// </summary>
+        public static List<(int First, int Last)> OrderPageRanges(
+            int startPage,
+            int totalPages,
+            ISet<int> markerPages,
+            ISet<int> blankPages)
+        {
+            var ranges = new List<(int First, int Last)>();
+            var starts = markerPages.Where(p => p >= startPage && p <= totalPages).OrderBy(p => p).ToList();
+
+            if (starts.Count == 0)
+            {
+                for (int page = startPage; page <= totalPages; page += 2)
+                    ranges.Add((page, Math.Min(page + 1, totalPages)));
+                return ranges;
+            }
+
+            // The first order starts where the caller found it, even if its marker were missing.
+            if (starts[0] != startPage)
+                starts.Insert(0, startPage);
+
+            for (int i = 0; i < starts.Count; i++)
+            {
+                int first = starts[i];
+                int last = i + 1 < starts.Count ? starts[i + 1] - 1 : totalPages;
+                while (last > first && blankPages.Contains(last))
+                    last--;
+                ranges.Add((first, last));
+            }
+
+            return ranges;
         }
 
         /// <summary>

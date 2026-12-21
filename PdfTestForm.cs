@@ -27,6 +27,7 @@ namespace BSH_Import_Utility
         private const string ResultNoValue = "Skipped (no quantity)";
         private const string ResultNotSetUpNotOrdered = "Not set up (not ordered)";
         private const string ResultMissingNotOrdered = "Column missing (not ordered)";
+        private const string ResultNegative = "Negative quantity (order skipped)";
 
         private const string FilterProblems = "Items that need attention";
         private const string FilterImport = "Items that would be imported";
@@ -171,6 +172,11 @@ namespace BSH_Import_Utility
                 ? $" {order.NotSetUpNotOrderedCount} other item(s) on the form are not set up (not ordered)."
                 : "";
 
+            var negative = order.NegativeItems;
+            if (negative.Count > 0)
+                return $"has a negative quantity ({string.Join("; ", negative)}). It takes items off another order, " +
+                       "so the import would skip it for someone to update by hand.";
+
             if (order.BlockingCount > 0)
                 return $"{items}, but {order.BlockingCount} item(s) are not set up. " +
                        "The import would stop and ask about them, or click Set Up Unrecognized Items now." + notOrdered;
@@ -182,6 +188,8 @@ namespace BSH_Import_Utility
 
         private static string ResultOf(LabelCheck label)
         {
+            if (label.IsNegative)
+                return ResultNegative;
             if (label.Status == LabelStatus.Ignored)
                 return label.IsBuiltInIgnore ? ResultIgnoredBuiltIn : ResultIgnored;
             if (label.NotSetUpNotOrdered)
@@ -219,7 +227,7 @@ namespace BSH_Import_Utility
 
                     bool include = filter switch
                     {
-                        FilterProblems => label.NeedsSetUp,
+                        FilterProblems => label.NeedsSetUp || label.IsNegative,
                         FilterImport => label.HasValue && label.Status != LabelStatus.Ignored,
                         FilterIgnored => label.Status == LabelStatus.Ignored,
                         _ => true
@@ -246,7 +254,7 @@ namespace BSH_Import_Utility
             foreach (DataGridViewRow gridRow in _grid.Rows)
             {
                 string result = (string)gridRow.Cells["Result"].Value;
-                if (result == ResultNotSetUp || result == ResultMissing)
+                if (result == ResultNotSetUp || result == ResultMissing || result == ResultNegative)
                     gridRow.DefaultCellStyle.ForeColor = Color.Firebrick;
                 else if (result == ResultNotSetUpNotOrdered || result == ResultMissingNotOrdered)
                     gridRow.DefaultCellStyle.ForeColor = Color.Chocolate;

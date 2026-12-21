@@ -26,7 +26,9 @@
     <Compile Include="..\Domain\ProcessedLine.cs" Link="Linked\ProcessedLine.cs" />
     <Compile Include="..\Domain\UnresolvedLabel.cs" Link="Linked\UnresolvedLabel.cs" />
     <Compile Include="..\Infrastructure\IsExternalInit.cs" Link="Linked\IsExternalInit.cs" />
+    <Compile Include="..\Services\LigatureTextExtractionStrategy.cs" Link="Linked\LigatureTextExtractionStrategy.cs" />
     <Compile Include="..\Services\PdfImportService.cs" Link="Linked\PdfImportService.cs" />
+    <Compile Include="..\Services\PdfSplitService.cs" Link="Linked\PdfSplitService.cs" />
     <None Include="..\ColumnToTableMap.json" Link="ColumnToTableMap.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

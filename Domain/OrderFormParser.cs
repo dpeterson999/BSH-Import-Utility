@@ -18,6 +18,10 @@ namespace BSH_Import_Utility.Domain
     /// "Order #" can share a line with the page title or sit apart from its number; the ward and stake
     /// are on two lines; "Storehouse | Pickup location" became separate "Store" and "Pickup Location"
     /// fields; long values and item names wrap onto more lines; and the quantity may share the item's line.
+    ///
+    /// Picklists made by the storehouse system (from December 2026) differ again from the same order
+    /// printed in a browser: the page title, order number, ward and stake come out after page 1's items
+    /// instead of first, and a "Pickup Location Address" field follows the pickup location.
     /// </summary>
     public static class OrderFormParser
     {
@@ -28,8 +32,9 @@ namespace BSH_Import_Utility.Domain
         private static readonly Regex UnitOnlyLineRegex = new(@"\b(Ward|Branch)\b.*\(\d+\)\s*$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex StakeOnlyLineRegex = new(@"\bStake\b.*\(\d+\)\s*$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
-        // An item's quantity on the same line as its label: "Beef stew 14.4 oz 2".
-        private static readonly Regex TrailingNumberRegex = new(@"^(.*\S)\s+(\d+)$", RegexOptions.Compiled);
+        // An item's quantity on the same line as its label: "Beef stew 14.4 oz 2", or an adjustment
+        // that takes items off another order: "Turkey (whole) ea -1".
+        private static readonly Regex TrailingNumberRegex = new(@"^(.*\S)\s+(-?\d+)$", RegexOptions.Compiled);
 
         // A piece of an item's size left on its own line when the size wraps: "12 fl", "oz".
         private static readonly Regex SizeFragmentRegex = new(
@@ -53,18 +58,21 @@ namespace BSH_Import_Utility.Domain
         private static readonly string[] HeaderLabels =
         {
             "Order Type", "Recipient", "# in household", "Account number", "Address", "Notify via Text",
-            "Notify via Email", "Store", "Pickup Location", "Filled by", "Storehouse Instructions",
-            "Preferred Day", "Preferred Time", "Qty"
+            "Notify via Email", "Store", "Pickup Location", "Pickup Location Address", "Filled by",
+            "Storehouse Instructions", "Instructions to storehouse and recipient", "Preferred Day",
+            "Preferred Time", "Qty"
         };
 
         private const string NewStoreLabel = "Store";
         private const string NewPickupLocationLabel = "Pickup Location";
+        private const string NewPickupAddressLabel = "Pickup Location Address";
         private const string NewNotifyLine = "Notify via Text Notify via Email";
         private const int MaxValueLines = 3;
 
         private sealed class State
         {
             public bool OrderNumberFound;
+            public bool WardFound;
             public bool InItemList;
             public bool PastItemList;
             public string? Store;
@@ -135,10 +143,12 @@ namespace BSH_Import_Utility.Domain
             }
 
             // Updated form: the ward or branch and its stake are on two lines; store them as one, like the old form.
-            if (!state.InItemList && !state.PastItemList &&
+            // A browser print puts them at the top; a storehouse picklist puts them after page 1's items.
+            if (!state.WardFound &&
                 UnitOnlyLineRegex.IsMatch(line) && nextLine != null && StakeOnlyLineRegex.IsMatch(nextLine))
             {
                 processedLines.Add(new ProcessedLine("Ward", trimmed + " " + nextLine.Trim()));
+                state.WardFound = true;
                 index++;
                 return;
             }
@@ -190,6 +200,14 @@ namespace BSH_Import_Utility.Domain
             {
                 processedLines.Add(new ProcessedLine(line, 0));
                 state.Store = ReadFieldValue(lines, ref index);
+                return;
+            }
+
+            // Picklists: the pickup location's street address. Nothing stores it; read it so it isn't taken for other text.
+            if (!state.InItemList && trimmed.Equals(NewPickupAddressLabel, StringComparison.OrdinalIgnoreCase))
+            {
+                processedLines.Add(new ProcessedLine(trimmed, 0));
+                ReadFieldValue(lines, ref index);
                 return;
             }
 
@@ -408,6 +426,7 @@ namespace BSH_Import_Utility.Domain
         /// <summary>
         /// Splits "Beef stew 14.4 oz 2" into "Beef stew 14.4 oz" and 2. Only when the number follows a
         /// unit word, so "Hamburger buns pkg of 8" (not ordered) keeps its 8 and dates are left alone.
+        /// A negative quantity ("Turkey (whole) ea -1") is kept as it is; the import refuses such orders.
         /// </summary>
         private static bool TrySplitTrailingQuantity(string line, out string label, out int quantity)
         {

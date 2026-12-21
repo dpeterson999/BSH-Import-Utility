@@ -319,7 +319,7 @@ namespace BSH_Import_Utility
                         continue;
                     }
 
-                    var split = PdfSplitService.FlattenAndSplitTwoPages(file, startPage);
+                    var split = PdfSplitService.FlattenAndSplitOrders(file, startPage);
                     allFiles.AddRange(split);
                     tempFiles.AddRange(split);
 
@@ -342,6 +342,7 @@ namespace BSH_Import_Utility
             var tempFiles = new List<string>();
             var duplicates = new List<string>();
             var skippedForMappings = new List<string>();
+            var skippedForNegatives = new List<string>();
             var sourceFileMap = new Dictionary<string, string>(); // temp file → original source file
 
             // Disabled for the whole run: Application.DoEvents below would otherwise let a second
@@ -384,6 +385,20 @@ namespace BSH_Import_Utility
                     string displayFile = sourceFileMap.TryGetValue(file, out var sourceFile)
                         ? sourceFile
                         : file;
+
+                    // A negative quantity takes items off another order, under its own order number, so it
+                    // can't be applied here. Skip the whole order and list it for someone to update by hand.
+                    var negatives = PdfLabelChecker.FindNegativeQuantities(processedLines);
+                    if (negatives.Count > 0)
+                    {
+                        string orderNumber = PdfLabelChecker.FindOrderNumber(processedLines);
+                        string entry = $"Order {(orderNumber.Length > 0 ? orderNumber : "(Unknown)")}: {string.Join("; ", negatives)}";
+                        skippedForNegatives.Add(entry);
+                        ImportLogger.Log($"Skipped {entry} (negative quantity).");
+                        progressBarImport.Value++;
+                        Application.DoEvents();
+                        continue;
+                    }
 
                     var outcome = _repo.InsertDataIntoDatabase(processedLines.ToArray(), displayFile);
 
@@ -475,6 +490,17 @@ namespace BSH_Import_Utility
                         $"{skippedForMappings.Count} order(s) were skipped because some items were not set up:"
                         + Environment.NewLine + Environment.NewLine
                         + string.Join(Environment.NewLine, skippedForMappings));
+                    dlg.ShowDialog(this);
+                }
+
+                if (skippedForNegatives.Count > 0)
+                {
+                    using var dlg = new SelectableMessageForm(
+                        "Orders Skipped",
+                        $"{skippedForNegatives.Count} order(s) were skipped because they have a negative quantity. " +
+                        "These take items off another order, so update that order by hand:"
+                        + Environment.NewLine + Environment.NewLine
+                        + string.Join(Environment.NewLine, skippedForNegatives));
                     dlg.ShowDialog(this);
                 }
 
