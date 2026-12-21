@@ -287,5 +287,34 @@ namespace BSH_Import_Utility.Tests
             var values = Values(Parse(NewPage("Order #0473748516", "Pinto beans ", "2", "White beans (canned) 14.8 oz")));
             Assert.Equal(2, values["Pinto beans"]);
         }
+
+        [Fact]
+        public void NegativeQuantity_IsReadAsNegative_AndFoundForTheImportToRefuse()
+        {
+            // An adjustment order: "Turkeys were not loaded on delivery truck - remove from order".
+            var lines = Parse(NewPage("Order #0481186063", "Candy 16 oz", "Turkey (whole) ea -1", "Pumpkin (canned) 29 oz"));
+            var values = Values(lines);
+
+            Assert.Equal(-1, values["Turkey (whole) ea"]);
+            Assert.False(values.ContainsKey("Candy 16 oz"));
+            Assert.Equal(new[] { "Turkey (whole) ea -1" }, PdfLabelChecker.FindNegativeQuantities(lines));
+        }
+
+        [Fact]
+        public void NegativeQuantity_OnTheLineAfterTheItem()
+        {
+            var lines = Parse(NewPage("Order #0481186063", "Turkey (whole) ea", "-1"));
+
+            Assert.Equal(-1, Values(lines)["Turkey (whole) ea"]);
+            Assert.Single(PdfLabelChecker.FindNegativeQuantities(lines));
+        }
+
+        [Fact]
+        public void PositiveQuantities_AreNotFoundAsNegative()
+        {
+            var lines = Parse(NewPage("Order #0473748516", "Beef stew 14.4 oz 2", "Diapers, size 1 (8-14 lb) pkg of 50"));
+
+            Assert.Empty(PdfLabelChecker.FindNegativeQuantities(lines));
+        }
     }
 }

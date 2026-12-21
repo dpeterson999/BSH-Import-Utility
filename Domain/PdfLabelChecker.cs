@@ -50,6 +50,12 @@ namespace BSH_Import_Utility.Domain
         public bool NeedsSetUp => BlocksImport || NotSetUpNotOrdered;
 
         public bool WouldImport => HasValue && Status == LabelStatus.Mapped;
+
+        /// <summary>
+        /// True for a negative quantity ("Turkey (whole) ea -1"): an adjustment that takes items off an
+        /// order, which the import refuses so someone can update the order by hand.
+        /// </summary>
+        public bool IsNegative => Value is int number && number < 0;
     }
 
     /// <summary>One order's check: the labels in PDF order, plus what the import would do overall.</summary>
@@ -59,6 +65,9 @@ namespace BSH_Import_Utility.Domain
         public int ImportCount => Labels.Count(l => l.WouldImport);
         public int BlockingCount => Labels.Count(l => l.BlocksImport);
         public int NotSetUpNotOrderedCount => Labels.Count(l => l.NotSetUpNotOrdered);
+
+        /// <summary>The items with a negative quantity, as "label -1"; the import would skip the whole order.</summary>
+        public List<string> NegativeItems => Labels.Where(l => l.IsNegative).Select(l => $"{l.PdfLabel} {l.Value}").ToList();
     }
 
     public static class PdfLabelChecker
@@ -194,6 +203,16 @@ namespace BSH_Import_Utility.Domain
                    !OrderFormParser.EndsWithSize(label) &&
                    !isKnownLabel(label);
         }
+
+        /// <summary>
+        /// The items with a negative quantity, as "label -1". Such an order takes items off another order
+        /// (for example, "Turkey (whole) ea -1" after turkeys didn't reach the truck) under its own order
+        /// number, so it can't be applied automatically; the import skips it and lists it for someone to handle.
+        /// </summary>
+        public static List<string> FindNegativeQuantities(IEnumerable<ProcessedLine> lines) =>
+            lines.Where(l => l.ColumnValue is int number && number < 0)
+                 .Select(l => $"{l.ColumnName.Trim()} {l.ColumnValue}")
+                 .ToList();
 
         /// <summary>The order number the import would use: the "Order Number" line's value.</summary>
         public static string FindOrderNumber(IEnumerable<ProcessedLine> lines) =>
